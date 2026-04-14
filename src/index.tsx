@@ -850,6 +850,116 @@ app.get('/', (c) => {
     const buyerInput = document.getElementById('otc-buyer');
     if (buyerInput) buyerInput.value = '';
   });
+
+  // ── Contract Mode UI updater ───────────────────────────────────────────────
+  function cfUpdateModeUI(mode) {
+    var sel = document.getElementById('cf-contract-mode');
+    if (sel) sel.value = mode;
+
+    document.querySelectorAll('.cf-mode-opt').forEach(function(el) {
+      var m = el.getAttribute('data-mode');
+      if (m === mode) {
+        if (m === 'onchain')   { el.style.border = '1px solid rgba(55,138,221,0.5)';  el.style.background = 'rgba(55,138,221,0.18)'; }
+        if (m === 'offchain')  { el.style.border = '1px solid rgba(251,191,36,0.5)';  el.style.background = 'rgba(251,191,36,0.15)'; }
+        if (m === 'custodial') { el.style.border = '1px solid rgba(167,139,250,0.5)'; el.style.background = 'rgba(167,139,250,0.15)'; }
+      } else {
+        if (m === 'onchain')   { el.style.border = '1px solid rgba(55,138,221,0.2)';  el.style.background = 'rgba(55,138,221,0.06)'; }
+        if (m === 'offchain')  { el.style.border = '1px solid rgba(251,191,36,0.2)';  el.style.background = 'rgba(251,191,36,0.06)'; }
+        if (m === 'custodial') { el.style.border = '1px solid rgba(167,139,250,0.2)'; el.style.background = 'rgba(167,139,250,0.06)'; }
+      }
+    });
+
+    var custodianWrap  = document.getElementById('cf-custodian-wrap');
+    var custodianInput = document.getElementById('cf-custodian-addr');
+    if (custodianWrap) custodianWrap.style.display = (mode === 'custodial') ? '' : 'none';
+    if (mode !== 'custodial' && custodianInput) custodianInput.value = '';
+
+    var desc = document.getElementById('cf-mode-desc');
+    var btn  = document.getElementById('cf-submit-btn');
+    var lbl  = document.getElementById('cf-submit-label');
+    var ico  = document.getElementById('cf-submit-icon');
+
+    if (mode === 'onchain') {
+      if (desc) { desc.style.background = 'rgba(55,138,221,0.06)'; desc.style.borderColor = 'rgba(55,138,221,0.2)'; desc.style.color = '#60b4ff'; desc.innerHTML = '<i class="fas fa-info-circle mr-1"></i><strong>On-Chain Escrow:</strong> USDC locked in smart contract. Funds released via milestone approval.'; }
+      if (btn)  btn.style.background = 'linear-gradient(135deg,#1565c0,#006064)';
+      if (lbl)  lbl.textContent = 'Create Contract On-Chain';
+      if (ico)  ico.className = 'fas fa-file-signature';
+    } else if (mode === 'offchain') {
+      if (desc) { desc.style.background = 'rgba(251,191,36,0.06)'; desc.style.borderColor = 'rgba(251,191,36,0.2)'; desc.style.color = '#fbbf24'; desc.innerHTML = '<i class="fas fa-info-circle mr-1"></i><strong>Off-Chain Payment:</strong> Contract record without on-chain escrow. External payment (wire, crypto). Serves as a legal record.'; }
+      if (btn)  btn.style.background = 'linear-gradient(135deg,#92400e,#b45309)';
+      if (lbl)  lbl.textContent = 'Create Off-Chain Contract';
+      if (ico)  ico.className = 'fas fa-money-bill-wave';
+    } else if (mode === 'custodial') {
+      if (desc) { desc.style.background = 'rgba(167,139,250,0.06)'; desc.style.borderColor = 'rgba(167,139,250,0.2)'; desc.style.color = '#a78bfa'; desc.innerHTML = '<i class="fas fa-info-circle mr-1"></i><strong>Custodial Escrow:</strong> Funds managed by a third party. Custody reference recorded.'; }
+      if (btn)  btn.style.background = 'linear-gradient(135deg,#4c1d95,#5b21b6)';
+      if (lbl)  lbl.textContent = 'Create Custodial Contract';
+      if (ico)  ico.className = 'fas fa-shield-alt';
+    }
+  }
+
+  // ── View Mode Selector (lista direita) ────────────────────────────────────
+  window._cfViewMode = 'onchain';
+
+  function cfSetViewMode(mode) {
+    window._cfViewMode = mode;
+
+    var tabs = {
+      onchain:   { el: document.getElementById('cf-view-tab-onchain'),   color: '#60b4ff', borderA: 'rgba(55,138,221,0.5)',   bgA: 'rgba(55,138,221,0.15)',   borderI: 'rgba(55,138,221,0.12)',  bgI: 'rgba(55,138,221,0.03)' },
+      offchain:  { el: document.getElementById('cf-view-tab-offchain'),  color: '#fbbf24', borderA: 'rgba(251,191,36,0.5)',   bgA: 'rgba(251,191,36,0.12)',   borderI: 'rgba(251,191,36,0.12)',  bgI: 'rgba(251,191,36,0.03)' },
+      custodial: { el: document.getElementById('cf-view-tab-custodial'), color: '#a78bfa', borderA: 'rgba(167,139,250,0.5)', bgA: 'rgba(167,139,250,0.12)', borderI: 'rgba(167,139,250,0.12)', bgI: 'rgba(167,139,250,0.03)' },
+    };
+
+    Object.keys(tabs).forEach(function(k) {
+      var t = tabs[k];
+      if (!t.el) return;
+      if (k === mode) {
+        t.el.style.border     = '1px solid ' + t.borderA;
+        t.el.style.background = t.bgA;
+        t.el.style.color      = t.color;
+      } else {
+        t.el.style.border     = '1px solid ' + t.borderI;
+        t.el.style.background = t.bgI;
+        t.el.style.color      = '#8aaac8';
+      }
+    });
+
+    var iconEl  = document.getElementById('cf-list-header-icon');
+    var titleEl = document.getElementById('cf-list-header-title');
+    if (mode === 'onchain') {
+      if (iconEl)  { iconEl.className = 'fas fa-link'; iconEl.style.color = '#60b4ff'; }
+      if (titleEl) titleEl.textContent = 'On-Chain Contracts';
+    } else if (mode === 'offchain') {
+      if (iconEl)  { iconEl.className = 'fas fa-money-bill-wave'; iconEl.style.color = '#fbbf24'; }
+      if (titleEl) titleEl.textContent = 'Off-Chain Contracts';
+    } else if (mode === 'custodial') {
+      if (iconEl)  { iconEl.className = 'fas fa-shield-alt'; iconEl.style.color = '#a78bfa'; }
+      if (titleEl) titleEl.textContent = 'Custodial Contracts';
+    }
+
+    if (mode === 'offchain' || mode === 'custodial') {
+      if (typeof cfRenderContractsByViewMode === 'function') {
+        if (typeof cfLoadOffchainContracts === 'function' && typeof cfState !== 'undefined') {
+          var fresh = cfLoadOffchainContracts();
+          var cached = (cfState._allContracts || cfState.contracts || []).filter(function(c){ return !c._isOffchain; });
+          cfState._allContracts = cached.concat(fresh);
+        }
+        cfRenderContractsByViewMode();
+      }
+      return;
+    }
+
+    if (typeof cfRenderContractsByViewMode === 'function') cfRenderContractsByViewMode();
+    if (typeof cfLoadContracts === 'function') {
+      var lastRefresh = (typeof cfState !== 'undefined') ? (cfState.lastRefresh || 0) : 0;
+      if ((Date.now() - lastRefresh) > 30000 || lastRefresh === 0) cfLoadContracts();
+    }
+  }
+
+  // ── Init ──────────────────────────────────────────────────────────────────
+  document.addEventListener('DOMContentLoaded', function() {
+    cfUpdateModeUI('onchain');
+    cfSetViewMode('onchain');
+  });
 </script>
 </body>
 </html>`)
