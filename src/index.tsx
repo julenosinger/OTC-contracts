@@ -340,6 +340,14 @@ app.get('/', (c) => {
                 <div id="cf-ms-sum" style="font-size:11px;color:#8aaac8;margin-top:6px;">Milestones sum: $0.00 USDC</div>
               </div>
 
+              <!-- Notes -->
+              <div>
+                <label class="cf-label"><i class="fas fa-sticky-note" style="color:#a78bfa;"></i>NOTES (optional)</label>
+                <textarea id="cf-notes" rows="3" placeholder="Additional terms, payment instructions, context…"
+                  class="cf-input w-full px-3 py-2.5 text-sm"
+                  style="resize:vertical;min-height:72px;line-height:1.5;"></textarea>
+              </div>
+
               <!-- Submit button -->
               <button type="button" id="cf-submit-btn" onclick="cfCreateContract()"
                 style="width:100%;background:linear-gradient(135deg,#1565c0,#006064);color:#fff;border:none;border-radius:14px;padding:13px;font-size:13px;font-weight:800;cursor:pointer;transition:all 0.3s;box-shadow:0 0 20px rgba(55,138,221,0.3);letter-spacing:0.04em;display:flex;align-items:center;justify-content:center;gap:8px;"
