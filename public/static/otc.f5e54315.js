@@ -858,7 +858,9 @@ async function _otcCreateDealOnChain(contractId) {
 
   const provider  = signer.provider;
   const amountRaw = await otcParseTokenAmount(contract.amount, tokenAddr, provider);
-  const tgeTs     = Math.floor(new Date(contract.timestamp_utc).getTime() / 1000);
+  const tgeTs     = contract.timestamp_utc
+    ? Math.floor(new Date(contract.timestamp_utc).getTime() / 1000)
+    : 0; // 0 = no TGE lock (date not set)
   const hashBytes = contract.contractHash.padEnd(66, '0').slice(0, 66); // bytes32
 
   _otcLog(`createDeal on-chain: seller=${contract.seller} token=${tokenAddr} amount=${amountRaw} tge=${tgeTs}`);
