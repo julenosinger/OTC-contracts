@@ -951,17 +951,18 @@ async function otcSignDealOnChain(contractId) {
     _otcToast('⏳ Signing tx sent — waiting…', 'info');
     const receipt = await tx.wait();
 
-    // Update local state
+    // Update local state — store on-chain sign tx hash in dedicated fields
+    // (buyerSig/sellerSig hold the off-chain EIP-191 signatures; don't overwrite them)
     if (isBuyer) {
-      contract.buyerSig   = receipt.hash;
-      contract.buyerSigAt = _otcNow();
+      contract.buyerSignTxHash = receipt.hash;
+      contract.buyerSigAt      = _otcNow();
     } else {
-      contract.sellerSig   = receipt.hash;
-      contract.sellerSigAt = _otcNow();
+      contract.sellerSignTxHash = receipt.hash;
+      contract.sellerSigAt      = _otcNow();
     }
 
-    // Check if both now signed on-chain
-    const bothSigned = contract.buyerSig && contract.sellerSig;
+    // Check if both now signed on-chain using dedicated tx hash fields
+    const bothSigned = !!contract.buyerSignTxHash && !!contract.sellerSignTxHash;
     contract.status  = bothSigned ? OTC_STATUS.ONCHAIN_SIGNED : OTC_STATUS.ONCHAIN_CREATED;
     contract.updatedAt = _otcNow();
     otcSave();
@@ -2054,9 +2055,9 @@ async function otcSyncFromChain(walletAddress) {
         existing.onChain       = true;
         existing.escrowDealId  = dealIdHex;
         existing.updatedAt     = _otcNow();
-        // Sync on-chain signature flags (bytes32 sig means signed on-chain)
-        if (buyerSigned  && !existing.buyerSig)  existing.buyerSig  = '0x' + '0'.repeat(62) + '01';
-        if (sellerSigned && !existing.sellerSig) existing.sellerSig = '0x' + '0'.repeat(62) + '01';
+        // Sync on-chain signature flags using dedicated tx hash fields
+        if (buyerSigned  && !existing.buyerSignTxHash)  existing.buyerSignTxHash  = '0x' + '0'.repeat(62) + '01';
+        if (sellerSigned && !existing.sellerSignTxHash) existing.sellerSignTxHash = '0x' + '0'.repeat(62) + '01';
         if (wasStatus !== existing.status) {
           _otcLog('[SYNC] Updated', existing.contractId, wasStatus, '→', existing.status);
           changed = true;
@@ -2081,10 +2082,12 @@ async function otcSyncFromChain(walletAddress) {
           status:       onChainStatus,
           createdAt:    createdISO,
           updatedAt:    _otcNow(),
-          buyerSig:     buyerSigned  ? '0x' + '0'.repeat(62) + '01' : null,
-          sellerSig:    sellerSigned ? '0x' + '0'.repeat(62) + '01' : null,
-          buyerSigAt:   buyerSigned  ? createdISO : null,
-          sellerSigAt:  sellerSigned ? createdISO : null,
+          buyerSig:         null,
+          sellerSig:        null,
+          buyerSignTxHash:  buyerSigned  ? '0x' + '0'.repeat(62) + '01' : null,
+          sellerSignTxHash: sellerSigned ? '0x' + '0'.repeat(62) + '01' : null,
+          buyerSigAt:       buyerSigned  ? createdISO : null,
+          sellerSigAt:      sellerSigned ? createdISO : null,
           txProof:      null,
           verifiedAt:   null,
           receipt:      null,
@@ -2605,9 +2608,9 @@ function _otcContractCard(c, wallet) {
   const canRegister   = isBuyer && bothOffSigned && c.sellerScheduleConfirmed
     && !isOnChain && !isTerminal && otcIsDeployed();
 
-  // Sign on-chain
-  const onChainBuyerSigned  = isOnChain && !!c.buyerSig  && (c.buyerSig.startsWith('0x') && c.buyerSig.length === 66);
-  const onChainSellerSigned = isOnChain && !!c.sellerSig && (c.sellerSig.startsWith('0x') && c.sellerSig.length === 66);
+  // Sign on-chain — use dedicated tx hash fields (separate from off-chain EIP-191 sigs)
+  const onChainBuyerSigned  = isOnChain && !!c.buyerSignTxHash;
+  const onChainSellerSigned = isOnChain && !!c.sellerSignTxHash;
   const canSignOnChain = isOnChain && !isTerminal && (
     (isBuyer  && !onChainBuyerSigned)  ||
     (isSeller && !onChainSellerSigned)
