@@ -85,6 +85,8 @@ function _otcToUTCIso(dateYMD, timeHHMM) {
   // Inputs from <input type="date"> and <input type="time"> are already in the
   // format YYYY-MM-DD and HH:MM — treating them as UTC directly.
   // Time is optional — default to 00:00 (midnight UTC) when not provided.
+  // Date is optional — return '' when not provided.
+  if (!dateYMD || !dateYMD.trim()) return '';
   const t = (timeHHMM && timeHHMM.trim()) ? timeHHMM.trim() : '00:00';
   return dateYMD + 'T' + t + ':00Z';
 }
@@ -407,7 +409,6 @@ async function otcCreateDeal() {
   if (buyer.toLowerCase() === seller.toLowerCase()) errors.push('Buyer and seller cannot be the same address');
   if (!asset)               errors.push('Select a token/asset');
   if (!amount || isNaN(amount) || amount <= 0) errors.push('Enter a valid amount');
-  if (!tgeDate)             errors.push('TGE date is required');
 
   if (errors.length) {
     _otcShowFormError(errors.join(' · '));
@@ -431,7 +432,8 @@ async function otcCreateDeal() {
     const contract = {
       ...contractData,
       contractHash,
-      status: OTC_STATUS.PENDING_SCHEDULE,
+      // If no TGE date was provided, schedule confirmation is not needed — skip it automatically
+      status: !timestamp_utc ? OTC_STATUS.SCHEDULED : OTC_STATUS.PENDING_SCHEDULE,
       createdAt: _otcNow(),
       updatedAt: _otcNow(),
       buyerSig: null,
@@ -442,8 +444,8 @@ async function otcCreateDeal() {
       verifiedAt: null,
       receipt: null,
       notes: [],
-      // Seller schedule confirmation (must match)
-      sellerScheduleConfirmed: false,
+      // Seller schedule confirmation (must match); auto-confirmed when no date was set
+      sellerScheduleConfirmed: !timestamp_utc,
       sellerTgeDate: null,
       sellerTgeTime: null,
       // On-chain escrow fields (populated after on-chain createDeal tx)
@@ -595,13 +597,25 @@ function otcConfirmSchedule(contractId) {
   const contract = _otcContracts.find(c => c.contractId === contractId);
   if (!contract) return;
 
+  const buyerUTC = contract.timestamp_utc || _otcToUTCIso(contract.tgeDate, contract.tgeTime);
+
+  // If buyer set no TGE date, skip schedule matching and auto-confirm
+  if (!buyerUTC) {
+    contract.sellerScheduleConfirmed = true;
+    contract.updatedAt = _otcNow();
+    _otcUpdateStatus(contract);
+    otcSave();
+    _otcToast('✅ Schedule confirmed — no TGE date required.', 'success');
+    otcRenderMyContracts();
+    return;
+  }
+
   const date = _otcVal(`otc-seller-date-${contractId}`);
   const time = _otcVal(`otc-seller-time-${contractId}`);
 
   if (!date || !time) return _otcToast('Enter TGE date and time', 'warning');
 
   // Compare normalized UTC ISO strings
-  const buyerUTC  = contract.timestamp_utc || _otcToUTCIso(contract.tgeDate, contract.tgeTime);
   const sellerUTC = _otcToUTCIso(date, time);
   if (buyerUTC !== sellerUTC) {
     _otcToast('❌ Schedule mismatch between parties. Both must agree on same date and time (UTC).', 'error');
