@@ -73,8 +73,8 @@ app.get('/', (c) => {
       border-color: rgba(99,102,241,0.35);
       color: #a5b4fc;
     }
-    .ctt-panel { display: none; }
-    .ctt-panel.active { display: block; }
+    .ctt-panel { display: none !important; }
+    .ctt-panel.ctt-active { display: block !important; }
 
     /* ── Contracts styles (from main app) ── */
     .cf-panel { background:rgba(10,12,24,0.98); border:1px solid rgba(55,138,221,0.18); border-radius:18px; position:relative; overflow:hidden; }
@@ -181,7 +181,7 @@ app.get('/', (c) => {
 <main class="p-4 max-w-7xl mx-auto">
 
   <!-- ══════════════════════ CONTRACTS PANEL ══════════════════════ -->
-  <section id="ctt-panel-contracts" class="ctt-panel active">
+  <section id="ctt-panel-contracts" class="ctt-panel ctt-active">
 
     <!-- Network warning banner (shown on wrong chain) -->
     <div id="cf-network-banner" style="display:none;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);border-radius:12px;padding:10px 14px;margin-bottom:12px;flex-direction:row;align-items:center;gap:8px;"></div>
@@ -441,7 +441,7 @@ app.get('/', (c) => {
   </section>
 
   <!-- ══════════════════════ OTC CONTRACTS PANEL ══════════════════════ -->
-  <section id="ctt-panel-otc" class="ctt-panel">
+  <section id="ctt-panel-otc" class="ctt-panel" style="display:none!important;">
     <div class="max-w-5xl mx-auto">
 
       <!-- Header -->
@@ -776,16 +776,22 @@ app.get('/', (c) => {
     document.querySelectorAll('.ctt-tab-btn').forEach(b => {
       b.classList.remove('active', 'active-otc');
     });
+    // Hide all panels via inline style (beats any CSS specificity)
     document.querySelectorAll('.ctt-panel').forEach(p => {
-      p.classList.remove('active');
+      p.classList.remove('ctt-active');
+      p.style.setProperty('display', 'none', 'important');
     });
 
     if (tab === 'contracts') {
       document.getElementById('tab-btn-contracts').classList.add('active');
-      document.getElementById('ctt-panel-contracts').classList.add('active');
+      var panel = document.getElementById('ctt-panel-contracts');
+      panel.classList.add('ctt-active');
+      panel.style.setProperty('display', 'block', 'important');
     } else if (tab === 'otc') {
       document.getElementById('tab-btn-otc').classList.add('active-otc');
-      document.getElementById('ctt-panel-otc').classList.add('active');
+      var panel = document.getElementById('ctt-panel-otc');
+      panel.classList.add('ctt-active');
+      panel.style.setProperty('display', 'block', 'important');
       if (typeof otcRenderMyContracts === 'function') {
         otcRenderMyContracts();
       }
