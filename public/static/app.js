@@ -180,22 +180,45 @@ function switchTab(tab) {
 // TOAST NOTIFICATIONS
 // ============================================================
 function showToast(message, type = 'info') {
-  const toast = document.getElementById('toast');
-  const content = document.getElementById('toast-content');
-  
   const colors = {
     success: 'text-green-400',
     error: 'text-red-400',
     warning: 'text-yellow-400',
     info: 'text-blue-400',
   };
-  
-  content.innerHTML = `<span class="${colors[type] || colors.info}">${message}</span>`;
-  toast.classList.remove('hidden');
-  
-  setTimeout(() => {
-    toast.classList.add('hidden');
-  }, 4000);
+
+  const toast   = document.getElementById('toast');
+  const content = document.getElementById('toast-content');
+
+  if (toast && content) {
+    // Normal path — use existing DOM elements
+    content.innerHTML = `<span class="${colors[type] || colors.info}">${message}</span>`;
+    toast.classList.remove('hidden');
+    clearTimeout(toast._hideTimer);
+    toast._hideTimer = setTimeout(() => toast.classList.add('hidden'), 5000);
+    return;
+  }
+
+  // Fallback — create a floating toast overlay (no DOM element required)
+  const existing = document.getElementById('_otc_float_toast');
+  if (existing) existing.remove();
+
+  const bgMap = { success: '#166534', error: '#7f1d1d', warning: '#78350f', info: '#1e3a5f' };
+  const borderMap = { success: '#22c55e', error: '#ef4444', warning: '#f59e0b', info: '#3b82f6' };
+
+  const el = document.createElement('div');
+  el.id = '_otc_float_toast';
+  el.style.cssText = [
+    'position:fixed', 'top:24px', 'left:50%', 'transform:translateX(-50%)',
+    'z-index:99999', `background:${bgMap[type] || bgMap.info}`,
+    `border:1px solid ${borderMap[type] || borderMap.info}`,
+    'color:#f1f5f9', 'padding:12px 24px', 'border-radius:12px',
+    'font-size:13px', 'max-width:480px', 'box-shadow:0 8px 32px rgba(0,0,0,0.5)',
+    'text-align:center', 'pointer-events:none',
+  ].join(';');
+  el.innerHTML = message;
+  document.body.appendChild(el);
+  setTimeout(() => { if (el.parentNode) el.remove(); }, 5000);
 }
 
 // ============================================================
@@ -1142,6 +1165,51 @@ window.arcDismissBtnHtml = function(onClickJs, title) {
 };
 
 console.log('[APP] Local Dismiss system loaded');
+
+// ─── Persistent Contract Hide / Show-Hidden ──────────────────────────────────
+(function() {
+  const STORE_KEY = 'arc_hidden_contracts_v1';
+
+  function _loadHidden() {
+    try { return new Set(JSON.parse(localStorage.getItem(STORE_KEY) || '[]')); }
+    catch(_) { return new Set(); }
+  }
+  function _saveHidden(set) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify([...set])); } catch(_) {}
+  }
+
+  /** Hide one contract by id (persists across reloads) */
+  window.arcHideContract = function(id) {
+    const hidden = _loadHidden();
+    hidden.add(String(id));
+    _saveHidden(hidden);
+  };
+
+  /** Returns true if the contract should be visible */
+  window.arcIsContractVisible = function(id) {
+    return !_loadHidden().has(String(id));
+  };
+
+  /** Show all previously-hidden contracts (clears the hidden list) */
+  window.arcShowHiddenContracts = function() {
+    _saveHidden(new Set());
+    if (typeof cfLoadContracts === 'function') cfLoadContracts();
+    else if (typeof cfRenderContracts === 'function' && window.cfState?.contracts)
+      cfRenderContracts(cfState.contracts, window.walletState?.address);
+  };
+
+  /** Hide ALL currently visible contracts at once */
+  window.arcHideAllContracts = function() {
+    const hidden = _loadHidden();
+    const list = window.cfState?.contracts || [];
+    list.forEach(c => hidden.add(String(c.id)));
+    _saveHidden(hidden);
+    if (typeof cfLoadContracts === 'function') cfLoadContracts();
+    else if (typeof cfRenderContracts === 'function' && list.length)
+      cfRenderContracts(list, window.walletState?.address);
+  };
+})();
+// ─────────────────────────────────────────────────────────────────────────────
 
 // ─── Agent Executor Intent Panel ─────────────────────────────────────────────
 // Functions to manage and display the agent intent history panel in the

@@ -195,8 +195,37 @@ function _otcShort(h)   { return h ? h.slice(0,8)+'…'+h.slice(-6) : '—'; }
 function _otcNow()      { return new Date().toISOString(); }
 function _otcFmt(n)     { return Number(n||0).toFixed(2); }
 function _otcToast(msg, type='info') {
-  if (typeof showToast === 'function') showToast(msg, type);
-  else console.log('[OTC]', type, msg);
+  try {
+    if (typeof showToast === 'function') {
+      showToast(msg, type);
+      return;
+    }
+  } catch(e) {
+    console.warn('[OTC] showToast failed:', e.message);
+  }
+  // Built-in fallback toast that works even without DOM toast elements
+  console.log('[OTC]', type, msg);
+  try {
+    const existing = document.getElementById('_otc_float_toast');
+    if (existing) existing.remove();
+    const bgMap     = { success:'#166534', error:'#7f1d1d', warning:'#78350f', info:'#1e3a5f' };
+    const borderMap = { success:'#22c55e', error:'#ef4444', warning:'#f59e0b', info:'#3b82f6' };
+    const el = document.createElement('div');
+    el.id = '_otc_float_toast';
+    el.style.cssText = [
+      'position:fixed','top:24px','left:50%','transform:translateX(-50%)',
+      'z-index:99999',`background:${bgMap[type]||bgMap.info}`,
+      `border:1px solid ${borderMap[type]||borderMap.info}`,
+      'color:#f1f5f9','padding:12px 24px','border-radius:12px',
+      'font-size:13px','max-width:520px','box-shadow:0 8px 32px rgba(0,0,0,0.5)',
+      'text-align:center',
+    ].join(';');
+    el.innerHTML = msg;
+    document.body.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 5000);
+  } catch(e2) {
+    console.error('[OTC] Built-in toast also failed:', e2.message);
+  }
 }
 
 // ─── On-chain event feed ──────────────────────────────────────────────────────
@@ -346,6 +375,31 @@ function otcLoad() {
     _otcContracts = Array.isArray(contracts) ? contracts : [];
     _otcListings  = mkt ? (JSON.parse(mkt) || []) : [];
     _otcLog('[LOAD]', _otcContracts.length, 'contracts,', _otcListings.length, 'listings');
+
+    // ── Auto-recover inconsistent status from local evidence ─────────────────
+    // If local fields prove a more advanced state than the stored status, fix it.
+    // This handles cases where a previous bug regressed the status (e.g. FUNDED→SCHEDULED).
+    const _PRE_FUNDING_STATUSES = [
+      'PENDING_SCHEDULE','SCHEDULED','LOCKED','SIGNED','EXECUTABLE','AWAITING_PAYMENT',
+      'ONCHAIN_CREATED','ONCHAIN_SIGNED','AWAITING_BUYER_DEPOSIT','AWAITING_SELLER_DEPOSIT',
+    ];
+    for (const c of _otcContracts) {
+      // If funded evidence exists but status is pre-funding → restore to FUNDED
+      if (c.fundTxHash && _PRE_FUNDING_STATUSES.includes(c.status)) {
+        _otcLog('[LOAD] Auto-recover: fundTxHash present but status=', c.status, '→ FUNDED', c.contractId);
+        c.status    = OTC_STATUS.FUNDED;
+        c.funded    = true;
+        c.updatedAt = c.updatedAt || _otcNow();
+      }
+      // If onChain evidence exists (escrowTxHash) but status is purely off-chain → restore to ONCHAIN_CREATED
+      if (c.escrowTxHash && c.onChain && !c.fundTxHash &&
+          ['PENDING_SCHEDULE','SCHEDULED','LOCKED','SIGNED','EXECUTABLE','AWAITING_PAYMENT'].includes(c.status)) {
+        _otcLog('[LOAD] Auto-recover: escrowTxHash present but status=', c.status, '→ ONCHAIN_CREATED', c.contractId);
+        c.status    = OTC_STATUS.ONCHAIN_CREATED;
+        c.updatedAt = c.updatedAt || _otcNow();
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────────
 
     // Async: also try to merge from IndexedDB (may have more recent data)
     if (typeof window.arcLoadOTC === 'function' && window.arcPersist?.db) {
@@ -858,9 +912,11 @@ async function _otcCreateDealOnChain(contractId) {
 
   const provider  = signer.provider;
   const amountRaw = await otcParseTokenAmount(contract.amount, tokenAddr, provider);
-  const tgeTs     = contract.timestamp_utc
+  // If no TGE date was set, use current time - 60s so TGE is considered "already reached"
+  // (contract requires tgeTimestamp != 0; using a past timestamp means no lock on release)
+  const tgeTs = contract.timestamp_utc
     ? Math.floor(new Date(contract.timestamp_utc).getTime() / 1000)
-    : 0; // 0 = no TGE lock (date not set)
+    : Math.floor(Date.now() / 1000) - 60;
   const hashBytes = contract.contractHash.padEnd(66, '0').slice(0, 66); // bytes32
 
   _otcLog(`createDeal on-chain: seller=${contract.seller} token=${tokenAddr} amount=${amountRaw} tge=${tgeTs}`);
@@ -921,33 +977,58 @@ async function _otcCreateDealOnChain(contractId) {
 // ─── 2. Sign deal on-chain (signDeal) ─────────────────────────────────────
 async function otcSignDealOnChain(contractId) {
   _otcLog('[TRACE] Entering otcSignDealOnChain()', contractId);
-  if (!window.ethereum || !window.walletState?.connected) {
-    _otcToast('Connect your wallet to sign on-chain', 'warning');
+
+  // ── Guard: wallet must be connected ──────────────────────────────────────
+  const walletAddr = window.walletState?.address?.toLowerCase();
+  if (!window.ethereum || !walletAddr) {
+    _otcToast('⚠️ Connect your wallet to sign on-chain', 'warning');
     if (typeof openWalletModal === 'function') openWalletModal();
     return;
   }
-  try { otcRequireDeployed(); } catch(e) { return _otcToast(e.message, 'warning'); }
 
-  const contract  = _otcContracts.find(c => c.contractId === contractId);
-  if (!contract) return _otcToast('Contract not found', 'error');
-  if (!contract.onChain || !contract.escrowDealId) {
-    return _otcToast('Deal not registered on-chain yet', 'warning');
+  // ── Guard: escrow must be deployed ───────────────────────────────────────
+  try { otcRequireDeployed(); } catch(e) { return _otcToast('⚠️ ' + e.message, 'warning'); }
+
+  // ── Guard: contract must exist ───────────────────────────────────────────
+  const contract = _otcContracts.find(c => c.contractId === contractId);
+  if (!contract) return _otcToast('❌ Contract not found: ' + contractId, 'error');
+
+  // ── Guard: must be on-chain with a valid dealId ───────────────────────────
+  if (!contract.onChain) {
+    return _otcToast('⚠️ Deal not registered on-chain yet (onChain=false)', 'warning');
+  }
+  if (!contract.escrowDealId) {
+    return _otcToast('⚠️ Deal missing escrowDealId — please re-register on-chain', 'warning');
   }
 
-  const walletAddr = window.walletState.address?.toLowerCase();
-  const isBuyer    = contract.buyer.toLowerCase()  === walletAddr;
-  const isSeller   = contract.seller.toLowerCase() === walletAddr;
-  if (!isBuyer && !isSeller) return _otcToast('Your wallet is not a party to this deal', 'error');
+  // ── Guard: wallet must be buyer or seller ─────────────────────────────────
+  const isBuyer  = contract.buyer.toLowerCase()  === walletAddr;
+  const isSeller = contract.seller.toLowerCase() === walletAddr;
+  if (!isBuyer && !isSeller) {
+    return _otcToast(
+      `❌ Wrong wallet. Connected: ${walletAddr.slice(0,8)}… Buyer: ${contract.buyer.slice(0,8)}… Seller: ${contract.seller.slice(0,8)}…`,
+      'error'
+    );
+  }
+
+  // ── Guard: status must allow on-chain sign ────────────────────────────────
+  if (![OTC_STATUS.ONCHAIN_CREATED, OTC_STATUS.ONCHAIN_SIGNED].includes(contract.status)) {
+    return _otcToast(`⚠️ Cannot sign in current status: ${contract.status}`, 'warning');
+  }
 
   const role = isBuyer ? 'Buyer' : 'Seller';
 
   try {
     const signer  = await _otcGetSigner();
     const escrow  = otcGetEscrowContract(signer);
-    if (!escrow) throw new Error('Escrow not available');
+    if (!escrow) throw new Error('Escrow contract not available — check network/address');
 
-    _otcToast(`Confirm signDeal (${role}) in wallet…`, 'info');
-    const tx = await escrow.signDeal(contract.escrowDealId);
+    _otcToast(`⏳ Confirm signDeal (${role}) in wallet…`, 'info');
+    // Ensure dealId is passed as a proper hex string (bytes32)
+    const dealId = typeof contract.escrowDealId === 'string'
+      ? contract.escrowDealId
+      : String(contract.escrowDealId);
+    const tx = await escrow.signDeal(dealId);
     _otcToast('⏳ Signing tx sent — waiting…', 'info');
     const receipt = await tx.wait();
 
@@ -1236,7 +1317,8 @@ async function otcReleaseDeal(contractId) {
   const contract = _otcContracts.find(c => c.contractId === contractId);
   if (!contract) return _otcToast('Contract not found', 'error');
 
-  if (contract.status !== OTC_STATUS.FUNDED) {
+  const _releasableStatuses = [OTC_STATUS.FUNDED, 'AWAITING_PROOF', 'READY_TO_SETTLE'];
+  if (!_releasableStatuses.includes(contract.status)) {
     return _otcToast('Deal must be funded before release', 'warning');
   }
 
@@ -2209,13 +2291,19 @@ function _otcUpdateStatus(contract) {
   const scheduleMatch  = contract.sellerScheduleConfirmed;
   const bothSigned     = hasBuyerSig && hasSellerSig;
 
-  // Don't override terminal/on-chain states
+  // Don't override terminal or any on-chain states — once a contract
+  // has been registered on-chain, only chain-sync (_otcSyncFromChain)
+  // is allowed to update the status; _otcUpdateStatus must not regress it.
   const terminalStates = [
     OTC_STATUS.COMPLETED, OTC_STATUS.CANCELLED, OTC_STATUS.RELEASED,
     OTC_STATUS.FUNDED, OTC_STATUS.ONCHAIN_CREATED, OTC_STATUS.ONCHAIN_SIGNED,
     OTC_STATUS.CANCEL_REQUESTED,
+    // Additional on-chain / advanced states that must not be overwritten
+    'AWAITING_BUYER_DEPOSIT', 'AWAITING_SELLER_DEPOSIT',
+    'AWAITING_PROOF', 'READY_TO_SETTLE', 'IN_DISPUTE', 'DISPUTED',
   ];
-  if (terminalStates.includes(contract.status)) return;
+  // Also protect any contract that is already on-chain (has escrowDealId)
+  if (terminalStates.includes(contract.status) || (contract.onChain && contract.escrowDealId)) return;
 
   if (bothSigned && scheduleMatch) {
     contract.status = OTC_STATUS.EXECUTABLE;
@@ -2230,9 +2318,11 @@ function _otcUpdateStatus(contract) {
   }
 
   // If executable and TGE has passed → AWAITING_PAYMENT
+  // If no TGE date was set, treat as already reached (no lock)
   if (contract.status === OTC_STATUS.EXECUTABLE) {
-    const tgeMs = new Date(contract.tgeDatetime || contract.timestamp_utc).getTime();
-    if (Date.now() >= tgeMs) {
+    const tgeStr = contract.tgeDatetime || contract.timestamp_utc;
+    const tgeMs  = tgeStr ? new Date(tgeStr).getTime() : 0;
+    if (!tgeMs || Date.now() >= tgeMs) {
       contract.status = OTC_STATUS.AWAITING_PAYMENT;
     }
   }
@@ -2628,9 +2718,10 @@ function _otcContractCard(c, wallet) {
   // Buyer can NO longer call release — contract will revert with NotAuthorized.
   // We hide the button for non-sellers to prevent confusion.
   // Accepts FUNDED (v3 compat), AWAITING_PROOF, or READY_TO_SETTLE
-  const tgeTs   = new Date(c.timestamp_utc || _otcToUTCIso(c.tgeDate, c.tgeTime)).getTime();
-  const tgeIn   = tgeTs - Date.now();
-  const tgePast = tgeIn <= 0;
+  const _tgeRaw = c.timestamp_utc || _otcToUTCIso(c.tgeDate, c.tgeTime);
+  const tgeTs   = _tgeRaw ? new Date(_tgeRaw).getTime() : 0;
+  const tgeIn   = tgeTs ? tgeTs - Date.now() : -1; // -1 = no TGE (treat as past)
+  const tgePast = !tgeTs || tgeIn <= 0;             // no date → always past
 
   // Raise dispute: funded deal, buyer or seller, not already disputed/terminal
   // In v4: disputable statuses are AWAITING_PROOF, AWAITING_SELLER_DEPOSIT, READY_TO_SETTLE

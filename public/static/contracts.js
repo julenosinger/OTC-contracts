@@ -148,7 +148,11 @@ const cfState = {
 // ─── Persistent Hide State (Contracts) ──────────────────────────────────────────
 // Uses localStorage key 'hiddenContracts' — survives page reload.
 const _cfDismiss = {
-  isVisible: (id) => typeof arcIsVisibleContract === 'function' ? arcIsVisibleContract(id) : true,
+  isVisible: (id) => {
+    if (typeof arcIsContractVisible === 'function') return arcIsContractVisible(id);
+    if (typeof arcIsVisibleContract === 'function') return arcIsVisibleContract(id);
+    return true;
+  },
   dismiss:   (id) => typeof arcHideContract      === 'function' ? arcHideContract(id)      : undefined,
   reset:     ()   => { /* no-op: persistent hide does NOT reset on reload */ },
 };
@@ -1239,10 +1243,13 @@ function cfContractCard(c, wallet) {
             <div style="font-size:10px;color:#3a4870;">USDC · 0.2% fee</div>
             <div style="font-size:10px;color:#4a6490;">Net: $${cfFmtUsdc(netRaw)}</div>
           </div>
-          <!-- ✕ Persistent hide — contract still exists on-chain, only hidden from view -->
-          <button class="arc-dismiss-btn"
-            onclick="event.stopPropagation();arcAnimatedDismiss('cf-contract-${c.id}',function(){if(typeof arcHideContract==='function')arcHideContract('${c.id}');cfRenderContracts(cfState.contracts,window.walletState?.address);})"
-            title="Hide from view — on-chain contracts cannot be deleted, only hidden">✕</button>
+          <!-- Hide button — contract still exists on-chain, only hidden from view -->
+          <button
+            onclick="event.stopPropagation();if(typeof arcHideContract==='function'){arcHideContract('${c.id}');if(typeof cfRenderContracts==='function')cfRenderContracts(cfState.contracts,window.walletState?.address);}else{alert('Hide function not loaded. Please refresh the page.');}"
+            title="Hide from view — on-chain contracts cannot be deleted, only hidden"
+            style="padding:3px 10px;font-size:11px;font-weight:600;border-radius:5px;border:1px solid rgba(180,60,60,0.5);background:rgba(120,30,30,0.35);color:#e07070;cursor:pointer;transition:background 0.2s,border-color 0.2s;letter-spacing:0.03em;"
+            onmouseover="this.style.background='rgba(160,40,40,0.55)';this.style.borderColor='rgba(220,80,80,0.7)';"
+            onmouseout="this.style.background='rgba(120,30,30,0.35)';this.style.borderColor='rgba(180,60,60,0.5)';">Hide</button>
         </div>
       </div>
 

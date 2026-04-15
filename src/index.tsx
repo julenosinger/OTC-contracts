@@ -427,6 +427,12 @@ app.get('/', (c) => {
               onmouseover="this.style.background='rgba(55,138,221,0.14)'" onmouseout="this.style.background='rgba(55,138,221,0.06)'">
               <i class="fas fa-eye" style="font-size:10px;"></i>Show Hidden
             </button>
+            <button onclick="typeof arcHideAllContracts==='function'&&arcHideAllContracts()"
+              style="font-size:11px;color:#9ca3af;background:rgba(120,50,50,0.06);border:1px solid rgba(160,60,60,0.22);padding:5px 12px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:5px;transition:all 0.2s;"
+              title="Hide all contracts from view"
+              onmouseover="this.style.background='rgba(120,30,30,0.16)'" onmouseout="this.style.background='rgba(120,50,50,0.06)'">
+              <i class="fas fa-eye-slash" style="font-size:10px;"></i>Hide All
+            </button>
             <button onclick="cfLoadContracts()"
               style="font-size:11px;color:#60b4ff;background:rgba(55,138,221,0.08);border:1px solid rgba(55,138,221,0.2);padding:5px 12px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:5px;transition:all 0.2s;"
               onmouseover="this.style.background='rgba(55,138,221,0.18)'" onmouseout="this.style.background='rgba(55,138,221,0.08)'">
@@ -560,7 +566,7 @@ app.get('/', (c) => {
               <!-- TGE Date / Time / Timezone (UTC) -->
               <div>
                 <label class="block text-xs text-gray-400 font-medium mb-1.5">
-                  <i class="fas fa-calendar-alt mr-1 text-cyan-400"></i>TGE / Event Schedule
+                  <i class="fas fa-calendar-alt mr-1 text-cyan-400"></i>TGE / Event Schedule <span class="text-gray-500 font-normal">(optional)</span>
                   <span class="ml-2 text-yellow-500 text-[10px]">⚠ Both parties must agree on same date &amp; time (UTC)</span>
                 </label>
                 <div class="grid grid-cols-3 gap-3">
@@ -648,7 +654,7 @@ app.get('/', (c) => {
           <h3 class="text-white font-semibold flex items-center gap-2">
             <i class="fas fa-list-alt text-indigo-400"></i>My OTC Contracts
           </h3>
-          <button onclick="otcRenderMyContracts()"
+          <button onclick="(function(btn){btn.disabled=true;var w=window.walletState?.address?.toLowerCase();if(w&&typeof otcSyncFromChain==='function'){otcSyncFromChain(w).finally(function(){btn.disabled=false});}else{otcRenderMyContracts();btn.disabled=false;}})(this)"
             class="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-400 hover:text-white rounded-xl transition">
             <i class="fas fa-sync text-[10px]"></i>Refresh
           </button>
@@ -762,6 +768,7 @@ app.get('/', (c) => {
 </div>
 
 <!-- ══════════════ SCRIPTS ══════════════ -->
+<script src="/static/app.js"></script>
 <script src="/static/wallet.js"></script>
 <script src="/static/wallet-create.js"></script>
 <script src="/static/persistence.11b9066e.js"></script>

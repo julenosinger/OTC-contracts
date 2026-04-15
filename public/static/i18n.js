@@ -2231,7 +2231,7 @@ function applyTranslations() {
   document.documentElement.lang = currentLang;
 
   // Update <title>
-  document.title = `${t('app_name')} — ${t('app_subtitle')}`;
+  document.title = 'Conttracts — Smart Contracts & OTC';
 
   // Update lang selector active state
   document.querySelectorAll('.lang-option').forEach(btn => {
